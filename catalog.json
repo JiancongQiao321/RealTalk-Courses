@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "packs": [
+    {
+      "id": "realtalk-naturalspeech-001",
+      "title": "真人美式英语 · 现场对话首期",
+      "tag": "course-001",
+      "asset": "realtalk-naturalspeech-001.zip",
+      "bytes": 32455361,
+      "sha256": "fc266dcb95a0711a06c4365cec168f31cf628fea9f2cd7280ef26164167695f2",
+      "lessons": 26
+    }
+  ]
+}
