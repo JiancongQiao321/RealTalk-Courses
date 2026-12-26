@@ -9,6 +9,15 @@
       "bytes": 32455361,
       "sha256": "fc266dcb95a0711a06c4365cec168f31cf628fea9f2cd7280ef26164167695f2",
       "lessons": 26
+    },
+    {
+      "id": "realtalk-originalvideo-002",
+      "title": "真人情景英语·午餐原声视频",
+      "tag": "course-002",
+      "asset": "RealTalk-video-course-002.zip",
+      "bytes": 2534325,
+      "sha256": "6f89db93f0954bd0d837c27498fb279f5099572c958f5343bb9ac2385bbf2663",
+      "lessons": 3
     }
   ]
 }
