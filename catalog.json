@@ -18,6 +18,15 @@
       "bytes": 2534325,
       "sha256": "6f89db93f0954bd0d837c27498fb279f5099572c958f5343bb9ac2385bbf2663",
       "lessons": 3
+    },
+    {
+      "id": "realtalk-daily-003",
+      "title": "真人美式英语 · 日常聊天扩充",
+      "tag": "course-003",
+      "asset": "RealTalk-daily-003.zip",
+      "bytes": 42215119,
+      "sha256": "73297704568a12f40ed635d5d754bff3e800990bdd9652adcb1a868f620e2cb3",
+      "lessons": 120
     }
   ]
 }
