@@ -1,0 +1,98 @@
+name: Automatic RealTalk courses
+on:
+  schedule:
+    # Monday, Wednesday and Friday 08:17 Beijing time.
+    - cron: '17 0 * * 1,3,5'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/auto-courses.yml'
+permissions:
+  contents: write
+concurrency:
+  group: realtalk-course-publisher
+  cancel-in-progress: false
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Select unpublished approved meeting
+        id: pick
+        run: |
+          python auto-course.py test
+          meeting="$(python auto-course.py select catalog.json)"
+          echo "meeting=$meeting" >> "$GITHUB_OUTPUT"
+          if [ -z "$meeting" ]; then
+            echo "Approved source pool exhausted. No catalog changes."
+          else
+            echo "tag=auto-icsi-${meeting,,}" >> "$GITHUB_OUTPUT"
+            echo "asset=RealTalk-auto-icsi-${meeting,,}.zip" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Recover uncatalogued release if present
+        id: recover
+        if: steps.pick.outputs.meeting != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pick.outputs.tag }}
+          ASSET: ${{ steps.pick.outputs.asset }}
+          MEETING: ${{ steps.pick.outputs.meeting }}
+        run: |
+          mkdir -p output
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download "$TAG" --pattern "$ASSET" --dir output --repo "$GITHUB_REPOSITORY"
+            python auto-course.py validate "$MEETING" "output/$ASSET"
+            echo "recovered=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "recovered=no" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install local translation engine (CPU only)
+        if: steps.pick.outputs.meeting != '' && steps.recover.outputs.recovered == 'no'
+        run: |
+          command -v ffmpeg
+          command -v ffprobe
+          python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+          python -m pip install --disable-pip-version-check transformers==4.57.1 sentencepiece==0.2.1 sacremoses==0.1.1
+      - name: Create and test new original-speech course
+        if: steps.pick.outputs.meeting != '' && steps.recover.outputs.recovered == 'no'
+        env:
+          MEETING: ${{ steps.pick.outputs.meeting }}
+          ASSET: ${{ steps.pick.outputs.asset }}
+        run: |
+          python auto-course.py build "$MEETING" "output/$ASSET" "$RUNNER_TEMP/realtalk-source"
+          python auto-course.py validate "$MEETING" "output/$ASSET"
+          sha256sum "output/$ASSET"
+      - name: Publish only a validated course
+        if: steps.pick.outputs.meeting != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MEETING: ${{ steps.pick.outputs.meeting }}
+          TAG: ${{ steps.pick.outputs.tag }}
+          ASSET: ${{ steps.pick.outputs.asset }}
+          RECOVERED: ${{ steps.recover.outputs.recovered }}
+        run: |
+          python auto-course.py validate "$MEETING" "output/$ASSET"
+          if [ "$RECOVERED" = "no" ]; then
+            gh release create "$TAG" "output/$ASSET" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RealTalk 自动增补 · $MEETING" --notes "ICSI Meeting Corpus ($MEETING), ICSI / University of Edinburgh, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/. Source https://groups.inf.ed.ac.uk/ami/icsi/. Original-speed human meeting recording; AAC technical transcode; timestamped human transcript, automatic grouping, local machine-translated Chinese study text. No AI voice. Not an official course."
+          fi
+          # Verify the actual release bytes before making it visible in the app catalog.
+          mkdir -p verified
+          gh release download "$TAG" --pattern "$ASSET" --dir verified --repo "$GITHUB_REPOSITORY"
+          cmp "output/$ASSET" "verified/$ASSET"
+          # Fetch the latest catalog to preserve courses added by another process.
+          gh api "repos/$GITHUB_REPOSITORY/contents/catalog.json?ref=main" > old-catalog-response.json
+          python -c 'import json,base64; d=json.load(open("old-catalog-response.json")); open("current-catalog.json","wb").write(base64.b64decode(d["content"]))'
+          python auto-course.py catalog "$MEETING" "verified/$ASSET" current-catalog.json next-catalog.json
+          sha="$(python -c 'import json; print(json.load(open("old-catalog-response.json"))["sha"])')"
+          if cmp -s current-catalog.json next-catalog.json; then exit 0; fi
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/catalog.json" -f message="Publish verified automatic course $MEETING" -f content="$(base64 -w0 next-catalog.json)" -f sha="$sha" -f branch=main --jq '.commit.sha'
+          echo "Published and catalogued $ASSET"
