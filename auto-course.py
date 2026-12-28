@@ -159,9 +159,10 @@ def translate(cues):
             generated=model.generate(**encoded,max_new_tokens=100,num_beams=2)
             result.extend(tokenizer.batch_decode(generated,skip_special_tokens=True))
     if len(result)!=len(cues):raise ValueError("Translation count mismatch")
-    if any(not re.search(r"[\u3400-\u9fff]",t) or len(t)>500 or PRIVATE.search(t) for t in result):
-        raise ValueError("Translation validation failed; no course published")
     return result
+
+def valid_translation(t):
+    return bool(re.search(r"[\u3400-\u9fff]",t) and len(t)<=500 and not PRIVATE.search(t))
 
 def duration_ms(audio):
     val=subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration",
@@ -187,16 +188,23 @@ def build(meeting,output,work):
                     "-map","0:a:0","-vn","-c:a","aac","-b:a","96k","-movflags","+faststart",str(media_path)],check=True)
     if abs(duration_ms(media_path)-dur)>1000:raise ValueError("Audio duration changed")
     translations=iter(translate([c for g in groups for c in g]))
+    rejected=0
     spk={}; lessons=[]
     def speaker(s):
         return "/".join(spk.setdefault(x,chr(65+len(spk))) for x in s.split("/"))
     rights=f"ICSI Meeting Corpus, ICSI / University of Edinburgh, CC BY 4.0 {LICENSE}。原始真人会议音频AAC转码、原速；采用人工转写时间标记，自动分组和中文机器翻译（可能有误）。非官方教材。"
     source=f"ICSI Meeting Corpus {meeting} — 真实科研/职场会议，口音多样。Janin et al., The ICSI Meeting Corpus, ICASSP 2003."
     for index,g in enumerate(groups,1):
-        cues=[dict(startMs=c.a,endMs=c.b,en=c.en,zh=next(translations).strip(),speaker=speaker(c.speaker)) for c in g]
+        pairs=[(c,next(translations).strip()) for c in g]
+        good=[(c,zh) for c,zh in pairs if valid_translation(zh)]
+        rejected+=len(pairs)-len(good)
+        if len(good)<20: continue
+        cues=[dict(startMs=c.a,endMs=c.b,en=c.en,zh=zh,speaker=speaker(c.speaker)) for c,zh in good]
         lessons.append(dict(id=f"{meeting.lower()}-{index:02}",title=f"真实会议交流 · {meeting}（{index:02}）",
                             category="职场与会议",source=source,sourceUrl=SOURCE,rights=rights,
                             media="media/meeting.m4a",mediaType="audio",cues=cues))
+    print(f"Translation quality gate: {rejected} cues rejected; {len(lessons)} complete groups retained",flush=True)
+    if not lessons: raise ValueError("All groups failed translation quality gate; no course published")
     pack=dict(format=1,id=pid,title=f"真人会议自动增补 · {meeting}",lessons=lessons)
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:
@@ -224,7 +232,7 @@ def validate(path,meeting):
             ids.add(lesson["id"]); prev=-1
             if not 20<=len(lesson["cues"])<=28:raise ValueError("Course group too short/long")
             for c in lesson["cues"]:
-                if not (prev<=c["startMs"]<c["endMs"]<=dur+100 and 10<=len(WORD.findall(c["en"]))<=35 and c["zh"] and not PRIVATE.search(c["en"])):
+                if not (prev<=c["startMs"]<c["endMs"]<=dur+100 and 10<=len(WORD.findall(c["en"]))<=35 and valid_translation(c["zh"]) and not PRIVATE.search(c["en"])):
                     raise ValueError("Invalid cue")
                 prev=c["endMs"]
     return pack
