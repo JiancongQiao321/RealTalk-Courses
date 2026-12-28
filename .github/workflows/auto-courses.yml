@@ -38,6 +38,13 @@ jobs:
             echo "tag=auto-icsi-${meeting,,}" >> "$GITHUB_OUTPUT"
             echo "asset=RealTalk-auto-icsi-${meeting,,}.zip" >> "$GITHUB_OUTPUT"
           fi
+      - name: Ensure audio processing tools are available
+        if: steps.pick.outputs.meeting != ''
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - name: Recover uncatalogued release if present
         id: recover
         if: steps.pick.outputs.meeting != ''
