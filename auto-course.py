@@ -183,16 +183,18 @@ def build(meeting,output,work):
     if dur<300000 or dur>10000000 or max(c.b for g in groups for c in g)>dur+100:
         raise ValueError("Transcript or source duration inconsistent")
     media_path=work/"meeting.m4a"
-    # Preserve entire recording and original speed; no synthesis, rate change or voice substitution.
+    # Denoise and normalize loudness, preserving original timing and voices without synthesis.
     subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-i",str(source_audio),
-                    "-map","0:a:0","-vn","-c:a","aac","-b:a","96k","-movflags","+faststart",str(media_path)],check=True)
+                    "-map","0:a:0","-vn","-af",
+                    "highpass=f=90,lowpass=f=7000,afftdn=nf=-32:tn=1,acompressor=threshold=0.08:ratio=2.5:attack=15:release=150:makeup=1.5,loudnorm=I=-18:TP=-2:LRA=9,aresample=24000",
+                    "-c:a","aac","-b:a","96k","-movflags","+faststart",str(media_path)],check=True)
     if abs(duration_ms(media_path)-dur)>1000:raise ValueError("Audio duration changed")
     translations=iter(translate([c for g in groups for c in g]))
     rejected=0
     spk={}; lessons=[]
     def speaker(s):
         return "/".join(spk.setdefault(x,chr(65+len(spk))) for x in s.split("/"))
-    rights=f"ICSI Meeting Corpus, ICSI / University of Edinburgh, CC BY 4.0 {LICENSE}。原始真人会议音频AAC转码、原速；采用人工转写时间标记，自动分组和中文机器翻译（可能有误）。非官方教材。"
+    rights=f"ICSI Meeting Corpus, ICSI / University of Edinburgh, CC BY 4.0 {LICENSE}。真人会议原声经温和降噪、响度标准化及AAC转码，保持原速和时间标记；采用人工转写时间标记，自动分组和中文机器翻译（可能有误）。非官方教材。"
     source=f"ICSI Meeting Corpus {meeting} — 真实科研/职场会议，口音多样。Janin et al., The ICSI Meeting Corpus, ICASSP 2003."
     for index,g in enumerate(groups,1):
         pairs=[(c,next(translations).strip()) for c in g]
