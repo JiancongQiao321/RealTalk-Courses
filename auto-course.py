@@ -99,7 +99,13 @@ def parse_mrt(raw):
     if len(segments)<60: raise ValueError("Unexpectedly sparse transcript")
     return sorted(segments,key=lambda s:(s.a,s.b))
 
+# Select naturally moderate original speech; do not change playback tempo.
+PACE_MIN=110
+PACE_MAX=185
+PACE_POLICY="natural-original-110-185-wpm-v1"
 def words(c): return len(WORD.findall(c.en))
+def pace(c): return 60000*words(c)/(c.b-c.a)
+def moderate(c): return PACE_MIN<=pace(c)<=PACE_MAX
 def clean_cues(segs):
     # Reject spans with significant overlapping speech or unclear transcript.
     usable=[]
@@ -111,7 +117,7 @@ def clean_cues(segs):
             x=segs[j]
             if x.speaker!=s.speaker and min(x.b,s.b)-max(x.a,s.a)>220 and (not x.en or words(x)>=3):
                 overlaps=True;break
-        if not overlaps:usable.append(s)
+        if not overlaps and (words(s)<6 or pace(s)<=210):usable.append(s)
     cues=[]
     i=0
     while i<len(usable):
@@ -125,7 +131,7 @@ def clean_cues(segs):
             s=Cue(s.a,n.b,s.speaker if s.speaker==n.speaker else s.speaker+"/"+n.speaker,
                   s.en+(" " if s.en.endswith((".","?","!")) else ". ")+n.en)
             i+=1
-        if 10<=words(s)<=35 and len(re.findall(r"[.!?](?:\s|$)",s.en))<=3:
+        if 10<=words(s)<=35 and moderate(s) and len(re.findall(r"[.!?](?:\s|$)",s.en))<=3:
             if cues and s.a<cues[-1].b: continue
             cues.append(s)
     return cues
@@ -138,12 +144,31 @@ def group(cues):
         if len(batch)>=20:groups.append(batch)
         batch=[]
     for c in cues:
-        if batch and (len(batch)>=28 or c.a-batch[-1].b>22000 or c.b-batch[0].a>480000):
+        if batch and (len(batch)>=28 or c.a-batch[-1].b>35000 or c.b-batch[0].a>480000):
             flush()
         batch.append(c)
     flush()
     # A long recording produces many groups, while each course pack stays bounded.
     return groups[:24]
+
+def select_screened(path):
+    # Screen unused recordings by their original annotated speech duration before downloading audio.
+    used={p["id"] for p in read_catalog(path)["packs"]}
+    candidates=[m for m in MEETINGS if ident(m) not in used]
+    if not candidates:return ""
+    best=""
+    with tempfile.TemporaryDirectory() as t:
+        annotation=Path(t)/"original-transcripts.zip"
+        fetch(ANNOTATIONS,annotation,25*1024*1024)
+        for m in candidates:
+            try:
+                groups=group(clean_cues(parse_mrt(transcript(annotation,m))))
+            except (ValueError,ET.ParseError) as exc:
+                print(f"Skipped {m}: {exc}",file=sys.stderr);continue
+            print(f"Natural-pace screening: {m}: {len(groups)} eligible groups",file=sys.stderr)
+            if len(groups)>=2:return m
+            if groups and not best:best=m
+    return best
 
 def translate(cues):
     import torch
@@ -176,7 +201,8 @@ def build(meeting,output,work):
     segments=parse_mrt(transcript(annotation,meeting))
     groups=group(clean_cues(segments))
     if not groups:raise ValueError("No group meets 20 medium-length cues; no course published")
-    print("Filtered:",len(segments),"segments,",len(groups),"groups,",sum(map(len,groups)),"cues",flush=True)
+    rates=[pace(c) for g in groups for c in g]
+    print("Filtered:",len(segments),"segments,",len(groups),"groups,",sum(map(len,groups)),"cues; original estimated WPM range",round(min(rates),1),round(max(rates),1),flush=True)
     source_audio=work/"original.wav"
     fetch(AUDIO.format(meeting=meeting),source_audio,450*1024*1024)
     dur=duration_ms(source_audio)
@@ -194,7 +220,7 @@ def build(meeting,output,work):
     spk={}; lessons=[]
     def speaker(s):
         return "/".join(spk.setdefault(x,chr(65+len(spk))) for x in s.split("/"))
-    rights=f"ICSI Meeting Corpus, ICSI / University of Edinburgh, CC BY 4.0 {LICENSE}。真人会议原声经温和降噪、响度标准化及AAC转码，保持原速和时间标记；采用人工转写时间标记，自动分组和中文机器翻译（可能有误）。非官方教材。"
+    rights=f"ICSI Meeting Corpus, ICSI / University of Edinburgh, CC BY 4.0 {LICENSE}。真人会议原声经温和降噪、响度标准化及AAC转码，保持原速和时间标记，按转写词数与原始时长筛选约110–185词/分钟的自然语速片段；采用人工转写时间标记，自动分组和中文机器翻译（可能有误）。非官方教材。"
     source=f"ICSI Meeting Corpus {meeting} — 真实科研/职场会议，口音多样。Janin et al., The ICSI Meeting Corpus, ICASSP 2003."
     for index,g in enumerate(groups,1):
         pairs=[(c,next(translations).strip()) for c in g]
@@ -202,12 +228,12 @@ def build(meeting,output,work):
         rejected+=len(pairs)-len(good)
         if len(good)<20: continue
         cues=[dict(startMs=c.a,endMs=c.b,en=c.en,zh=zh,speaker=speaker(c.speaker)) for c,zh in good]
-        lessons.append(dict(id=f"{meeting.lower()}-{index:02}",title=f"真实会议交流 · {meeting}（{index:02}）",
+        lessons.append(dict(id=f"{meeting.lower()}-{index:02}",title=f"自然语速 · 真实会议 {meeting}（{index:02}）",
                             category="职场与会议",source=source,sourceUrl=SOURCE,rights=rights,
                             media="media/meeting.m4a",mediaType="audio",cues=cues))
     print(f"Translation quality gate: {rejected} cues rejected; {len(lessons)} complete groups retained",flush=True)
     if not lessons: raise ValueError("All groups failed translation quality gate; no course published")
-    pack=dict(format=1,id=pid,title=f"真人会议自动增补 · {meeting}",lessons=lessons)
+    pack=dict(format=1,id=pid,title=f"自然语速 · 真人会议 {meeting}",pacePolicy=PACE_POLICY,lessons=lessons)
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:
         z.writestr("pack.json",json.dumps(pack,ensure_ascii=False,indent=2))
@@ -236,6 +262,8 @@ def validate(path,meeting):
             for c in lesson["cues"]:
                 if not (prev<=c["startMs"]<c["endMs"]<=dur+100 and 10<=len(WORD.findall(c["en"]))<=35 and valid_translation(c["zh"]) and not PRIVATE.search(c["en"])):
                     raise ValueError("Invalid cue")
+                if pack.get("pacePolicy")==PACE_POLICY and not moderate(Cue(c["startMs"],c["endMs"],"",c["en"])):
+                    raise ValueError("Original speech pace out of range")
                 prev=c["endMs"]
     return pack
 
@@ -253,10 +281,12 @@ def add_catalog(current,path,meeting,output):
     print(f"Catalog checked: {len(catalog['packs'])} packs, added {record['lessons']} groups")
 
 def self_test():
-    raw=("<Meeting>"+"".join(f'<Segment StartTime="{i*5}.0" EndTime="{i*5+4}.0" Participant="speaker{i%2}">This is a simple synthetic test sentence with more than ten words for validation.</Segment>' for i in range(60))+"</Meeting>").encode()
+    raw=("<Meeting>"+"".join(f'<Segment StartTime="{i*7}.0" EndTime="{i*7+6}.0" Participant="speaker{i%2}">This is a simple synthetic test sentence with more than ten words for validation.</Segment>' for i in range(60))+"</Meeting>").encode()
     cues=clean_cues(parse_mrt(raw));g=group(cues)
     assert len(cues)==60 and len(g)==2 and all(20<=len(x)<=28 for x in g)
-    assert all(10<=words(c)<=35 for c in cues)
+    assert all(10<=words(c)<=35 and moderate(c) for c in cues)
+    assert not moderate(Cue(0,2000,"speaker",cues[0].en))
+    assert not moderate(Cue(0,20000,"speaker",cues[0].en))
     with tempfile.TemporaryDirectory() as t:
         f=Path(t)/"catalog.json"; f.write_text('{"format":1,"packs":[]}')
         assert select(f)==MEETINGS[0]
@@ -273,7 +303,7 @@ if __name__=="__main__":
     c=sp.add_parser("catalog");c.add_argument("meeting");c.add_argument("pack");c.add_argument("current");c.add_argument("output")
     sp.add_parser("test")
     a=p.parse_args()
-    if a.cmd=="select":print(select(a.catalog))
+    if a.cmd=="select":print(select_screened(a.catalog))
     elif a.cmd=="test":self_test()
     elif a.cmd=="build":build(a.meeting,a.output,a.work)
     elif a.cmd=="validate":print(len(validate(a.pack,a.meeting)["lessons"]))
