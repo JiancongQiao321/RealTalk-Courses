@@ -45,6 +45,15 @@
       "bytes": 52118868,
       "sha256": "7516176af87a402ae856774c8ce845d15a61d29b41f671d55f5127d522793182",
       "lessons": 9
+    },
+    {
+      "id": "realtalk-auto-icsi-bed008",
+      "title": "自然语速 · 真人会议 Bed008",
+      "tag": "auto-icsi-bed008",
+      "asset": "RealTalk-auto-icsi-bed008.zip",
+      "bytes": 59815376,
+      "sha256": "b170f7d8b7844dfe950ac196853a274bb0662ae9f7b45ed358d06a183d345ea6",
+      "lessons": 1
     }
   ]
 }
