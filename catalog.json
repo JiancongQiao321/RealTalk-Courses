@@ -36,6 +36,15 @@
       "bytes": 32370280,
       "sha256": "8223f0993415cb1645c51bdb52e99366bd8be281ed70367c06aab3bf7c4837e6",
       "lessons": 7
+    },
+    {
+      "id": "realtalk-auto-icsi-bed003",
+      "title": "真人会议自动增补 · Bed003",
+      "tag": "auto-icsi-bed003",
+      "asset": "RealTalk-auto-icsi-bed003.zip",
+      "bytes": 52118868,
+      "sha256": "7516176af87a402ae856774c8ce845d15a61d29b41f671d55f5127d522793182",
+      "lessons": 9
     }
   ]
 }
