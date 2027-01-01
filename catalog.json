@@ -54,6 +54,15 @@
       "bytes": 59815376,
       "sha256": "b170f7d8b7844dfe950ac196853a274bb0662ae9f7b45ed358d06a183d345ea6",
       "lessons": 1
+    },
+    {
+      "id": "realtalk-auto-icsi-bmr006",
+      "title": "自然语速 · 真人会议 Bmr006",
+      "tag": "auto-icsi-bmr006",
+      "asset": "RealTalk-auto-icsi-bmr006.zip",
+      "bytes": 56838372,
+      "sha256": "8df81e2ce09b5580db9598bb321e5315a285e3869e35cd0eb2bf13318e65ee61",
+      "lessons": 2
     }
   ]
 }
